@@ -1,0 +1,781 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hydrostatics, Stability & Lifting Flythrough</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800&family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one full-bleed SVG world (a ship moored at a quay at blue hour); a camera flies between stops; caption card bottom-left, live gauge top-right, controls bottom-right. Single committed dark look, same family as the ship-stresses flythrough. */
+:root {
+  --bg: #08111c;
+  --panel: rgba(9, 18, 29, 0.88);
+  --ink: #e8eef4;
+  --ink-dim: #9fb0c0;
+  --line: rgba(190, 215, 235, 0.18);
+  --amber: #ffb547;
+  --cyan: #5fd3ff;
+  --red: #ff7a5c;
+  --display: "Big Shoulders Display", "Arial Narrow", Impact, sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--body); overflow: hidden; }
+#stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: pointer; }
+.hud {
+  position: fixed; left: 0; right: 0; top: 0; display: flex; justify-content: space-between; align-items: center;
+  padding: calc(env(safe-area-inset-top, 0px) + 14px) max(18px, env(safe-area-inset-right, 0px)) 0 max(18px, env(safe-area-inset-left, 0px));
+  font-family: var(--mono); font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-dim); pointer-events: none;
+}
+.card {
+  position: fixed; left: max(18px, env(safe-area-inset-left, 0px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 78px);
+  width: min(450px, calc(100vw - 36px)); max-height: calc(100vh - 150px); overflow-y: auto; overflow-x: hidden;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+  padding: 20px 22px 18px; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  transition: opacity .35s ease, transform .35s ease;
+}
+.card.swap { opacity: 0; transform: translateY(10px); }
+.eyebrow { font-family: var(--mono); font-size: 11.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--amber); margin: 0 0 8px; }
+.card h2 { font-family: var(--display); font-weight: 800; font-size: 40px; line-height: .95; letter-spacing: .01em; text-transform: uppercase; margin: 0 0 10px; text-wrap: balance; overflow-wrap: break-word; }
+.card.big h2 { font-size: clamp(40px, 6vw, 64px); }
+.card p { margin: 0; font-size: 15px; line-height: 1.5; }
+.fix { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.45; color: var(--ink-dim); }
+.fix b { display: block; font-family: var(--mono); font-weight: 500; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--cyan); margin-bottom: 4px; }
+.fix code { font-family: var(--mono); font-size: 13px; color: var(--ink); background: rgba(255,255,255,.06); padding: 1px 5px; border-radius: 4px; white-space: nowrap; }
+.fix ul { margin: 4px 0 0; padding-left: 18px; }
+.fix li { margin-bottom: 4px; }
+.fix li strong { color: var(--ink); font-weight: 600; }
+.gauge {
+  position: fixed; right: max(18px, env(safe-area-inset-right, 0px)); top: calc(env(safe-area-inset-top, 0px) + 44px);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px;
+  font-family: var(--mono); font-size: 13px; display: grid; grid-template-columns: auto auto; gap: 4px 16px;
+  font-variant-numeric: tabular-nums; transition: opacity .4s ease;
+}
+.gauge span:nth-child(odd) { color: var(--ink-dim); text-transform: uppercase; font-size: 11px; letter-spacing: .1em; align-self: center; }
+.gauge span:nth-child(even) { text-align: right; color: var(--ink); }
+.gauge .hot { color: var(--amber); }
+.ctrl {
+  position: fixed; right: max(18px, env(safe-area-inset-right, 0px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 18px);
+  display: flex; align-items: center; gap: 12px;
+}
+.dots { display: flex; gap: 5px; }
+.dots button { width: 9px; height: 9px; padding: 0; border-radius: 50%; border: 1px solid var(--ink-dim); background: transparent; cursor: pointer; }
+.dots button[aria-current="true"] { background: var(--amber); border-color: var(--amber); }
+.btn { font: 500 13px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 9px 16px; cursor: pointer; }
+.btn:hover { border-color: var(--amber); }
+.btn:disabled { opacity: .35; cursor: default; }
+button:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.hint { position: fixed; left: max(18px, env(safe-area-inset-left, 0px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 26px); font: 500 11.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-dim); }
+.wl { font-family: var(--mono); font-weight: 500; letter-spacing: .06em; }
+.wu { font-family: var(--mono); font-weight: 500; letter-spacing: .1em; text-transform: uppercase; }
+.wd { font-family: var(--display); font-weight: 800; text-transform: uppercase; }
+.layer { transition: opacity .7s ease; }
+.col-hot { fill: rgba(255,181,71,.16); }
+body.pdf .hint, body.pdf .ctrl { display: none; }
+@media (max-width: 640px) {
+  .card { bottom: calc(env(safe-area-inset-bottom, 0px) + 66px); padding: 16px 16px 14px; max-height: 44vh; }
+  .card h2 { font-size: 30px; }
+  .card p { font-size: 14px; }
+  .hint, .dots { display: none; }
+  .gauge { font-size: 11px; padding: 8px 10px; }
+  .ctrl { left: max(18px, env(safe-area-inset-left, 0px)); justify-content: space-between; }
+}
+</style>
+
+<svg id="stage" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 7000 3600" aria-label="A cargo ship moored at a quay at dusk">
+  <defs>
+    <linearGradient id="gSky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#060d18"/><stop offset=".5" stop-color="#14243a"/><stop offset=".82" stop-color="#3a4462"/><stop offset="1" stop-color="#6b5a66"/>
+    </linearGradient>
+    <linearGradient id="gSea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b3a52"/><stop offset=".2" stop-color="#0f2638"/><stop offset="1" stop-color="#040b14"/>
+    </linearGradient>
+    <linearGradient id="gSeaFront" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a5f7c" stop-opacity=".55"/><stop offset=".15" stop-color="#103048" stop-opacity=".7"/><stop offset="1" stop-color="#040b14" stop-opacity=".96"/>
+    </linearGradient>
+    <radialGradient id="gLamp"><stop offset="0" stop-color="#ffcf87" stop-opacity=".55"/><stop offset="1" stop-color="#ffcf87" stop-opacity="0"/></radialGradient>
+    <marker id="mA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker>
+    <clipPath id="secClip"><rect x="-500" y="-450" width="1000" height="900" rx="22"/></clipPath>
+    <clipPath id="plotClip"><rect x="-470" y="-260" width="700" height="460"/></clipPath>
+  </defs>
+
+  <g id="world">
+    <rect x="-5000" y="-3000" width="18000" height="5000" fill="url(#gSky)"/>
+    <!-- town and quay behind the ship -->
+    <g id="town" fill="#101a27"></g>
+    <rect x="-5000" y="1662" width="18000" height="40" fill="#2b3440"/>
+    <rect x="-5000" y="1660" width="18000" height="5" fill="#6c7580"/>
+    <g id="lamps"></g>
+    <path id="seaBack" fill="url(#gSea)"/>
+    <g id="reflect" stroke="#ffcf87" stroke-opacity=".25" stroke-width="3"></g>
+
+    <!-- mooring lines in side view (behind the hull ends) -->
+    <g id="sideLines" stroke="#d9c9a3" stroke-width="3" fill="none"></g>
+
+    <!-- the ship -->
+    <g id="ship">
+      <path id="hullRed" fill="#8e3426"/>
+      <path id="hullTop" fill="#26303b"/>
+      <path id="sheer" fill="none" stroke="#3c4a59" stroke-width="4"/>
+      <g id="deck"></g>
+      <g id="draftMarks" fill="#e8eef4"></g>
+      <g id="shiftBox"></g>
+      <g id="crane"></g>
+      <!-- G, B and F markers for the trim stops -->
+      <g id="lyrGB" class="layer" opacity="0">
+        <g id="mkG"><line x1="0" y1="0" x2="0" y2="60" stroke="#ff7a5c" stroke-width="6" marker-end="url(#mA)"/><circle r="11" fill="#ff7a5c"/><text class="wd" x="-16" y="-14" font-size="34" fill="#ff7a5c" text-anchor="end">G</text></g>
+        <g id="mkB"><line x1="0" y1="0" x2="0" y2="-60" stroke="#5fd3ff" stroke-width="6" marker-end="url(#mA)"/><circle r="11" fill="#5fd3ff"/><text class="wd" x="16" y="36" font-size="34" fill="#5fd3ff">B</text></g>
+        <g id="mkF"><path d="M-12 0 H12 M0 -12 V12" stroke="#ffb547" stroke-width="5"/><circle r="17" fill="none" stroke="#ffb547" stroke-width="4"/><text class="wu" x="0" y="-26" font-size="20" fill="#ffb547" text-anchor="middle">F (LCF)</text></g>
+      </g>
+    </g>
+
+    <path id="seaFront" fill="url(#gSeaFront)"/>
+
+    <!-- trim labels -->
+    <g id="lyrTrimTxt" class="layer" opacity="0">
+      <text class="wu" x="3300" y="1960" font-size="30" fill="#9fb0c0" text-anchor="middle">trim and lever exaggerated for clarity</text>
+      <g id="shiftLbl" opacity="0"><path d="M3600 1330 H2900" stroke="#ffb547" stroke-width="7" marker-end="url(#mA)"/><text class="wu" x="3250" y="1310" font-size="30" fill="#ffb547" text-anchor="middle">150 t moved 60 m aft</text></g>
+    </g>
+    <!-- TPC label -->
+    <g id="lyrTpc" class="layer" opacity="0">
+      <text class="wu" x="4440" y="1640" font-size="14" fill="#ffb547">+900 t → 29.8 cm deeper</text>
+    </g>
+
+    <!-- 1. hydrostatic table board -->
+    <g id="lyrBoard" class="layer" opacity="1" transform="translate(1000 1150)">
+      <rect x="-700" y="-400" width="1400" height="800" rx="22" fill="#0b1724" stroke="rgba(190,215,235,.25)" stroke-width="3"/>
+      <text class="wd" x="-650" y="-330" font-size="50" fill="#e8eef4">Hydrostatic particulars</text>
+      <text class="wu" x="-650" y="-292" font-size="20" fill="#9fb0c0">example ship · L 180 m · sea water 1.025 t/m³ · figures for teaching only</text>
+      <g id="boardCols"></g>
+      <g id="boardRows"></g>
+    </g>
+
+    <!-- 2. capacity plan -->
+    <g id="lyrCap" class="layer" opacity="0" transform="translate(3300 900)">
+      <rect x="-1000" y="-350" width="2000" height="700" rx="22" fill="#0b1724" stroke="rgba(190,215,235,.25)" stroke-width="3"/>
+      <text class="wd" x="-950" y="-280" font-size="50" fill="#e8eef4">Capacity plan · profile</text>
+      <text class="wu" x="-950" y="-242" font-size="20" fill="#9fb0c0">every hold and tank: volume, LCG from AP, VCG above keel</text>
+      <g id="capShip" transform="translate(-80 40)"></g>
+      <g id="capInfo" transform="translate(-450 230)"></g>
+    </g>
+
+    <!-- 3. cross-section: K B G M Z -->
+    <g id="lyrSec" class="layer" opacity="0" transform="translate(5600 1150)">
+      <rect x="-500" y="-450" width="1000" height="900" rx="22" fill="#0b1724" stroke="rgba(190,215,235,.25)" stroke-width="3"/>
+      <g clip-path="url(#secClip)">
+        <rect x="-520" y="22" width="1040" height="460" fill="#123a55" opacity=".8"/>
+        <line x1="-520" y1="22" x2="520" y2="22" stroke="#5fd3ff" stroke-width="2" opacity=".6"/>
+        <g id="secHull"></g>
+        <g id="secPts"></g>
+      </g>
+      <text class="wd" x="-460" y="-385" font-size="46" fill="#e8eef4">Midship section</text>
+      <text class="wu" x="-460" y="-350" font-size="19" fill="#9fb0c0" id="secSub">upright · B 28 m · draft 8.00 m</text>
+      <text class="wl" x="-460" y="400" font-size="26" fill="#e8eef4" id="secTxt"></text>
+    </g>
+
+    <!-- 4. cross curves -->
+    <g id="lyrKN" class="layer" opacity="0" transform="translate(5600 2250)">
+      <rect x="-550" y="-400" width="1100" height="850" rx="22" fill="#0b1724" stroke="rgba(190,215,235,.25)" stroke-width="3"/>
+      <text class="wd" x="-500" y="-335" font-size="46" fill="#e8eef4">Cross curves of stability</text>
+      <text class="wu" x="-500" y="-300" font-size="19" fill="#9fb0c0">KN against displacement, one curve per heel angle</text>
+      <g id="knPlot"></g>
+    </g>
+
+    <!-- 5. GZ curve + criteria -->
+    <g id="lyrGZ" class="layer" opacity="0" transform="translate(6800 2250)">
+      <rect x="-550" y="-400" width="1100" height="800" rx="22" fill="#0b1724" stroke="rgba(190,215,235,.25)" stroke-width="3"/>
+      <text class="wd" x="-500" y="-335" font-size="46" fill="#e8eef4">GZ curve · 25 760 t, KG 10.40 m</text>
+      <g id="gzPlot"></g>
+    </g>
+
+    <!-- 6. stress, MBL, SWL -->
+    <g id="lyrStress" class="layer" opacity="0" transform="translate(6800 1150)">
+      <rect x="-550" y="-400" width="1100" height="800" rx="22" fill="#0b1724" stroke="rgba(190,215,235,.25)" stroke-width="3"/>
+      <text class="wd" x="-500" y="-335" font-size="46" fill="#e8eef4">Tensile stress in a wire</text>
+      <g id="stressArt"></g>
+    </g>
+
+    <!-- 7. mooring plan view -->
+    <g id="lyrMoor" class="layer" opacity="0" transform="translate(5600 300)">
+      <rect x="-600" y="-350" width="1200" height="700" rx="22" fill="#0b1724" stroke="rgba(190,215,235,.25)" stroke-width="3"/>
+      <text class="wd" x="-560" y="-285" font-size="46" fill="#e8eef4">Mooring plan · from above</text>
+      <text class="wu" x="-560" y="-250" font-size="19" fill="#9fb0c0">wind blowing the ship off the quay</text>
+      <g id="moorArt"></g>
+    </g>
+
+    <!-- crane readout (stop 14) -->
+    <g id="lyrLift" class="layer" opacity="0">
+      <text class="wu" x="4290" y="1300" font-size="22" fill="#ffb547">SWL 25 t</text>
+      <text class="wl" x="4290" y="1330" font-size="20" fill="#e8eef4" id="liftTxt"></text>
+      <text class="wl" x="4290" y="1356" font-size="18" fill="#9fb0c0">test load: 25 t + 5 t = 30 t</text>
+    </g>
+
+    <!-- summary -->
+    <g id="lyrSum" class="layer" opacity="0">
+      <g class="wd" font-size="110" fill="#ffb547" text-anchor="middle" style="paint-order:stroke;stroke:#08111c;stroke-width:16px">
+        <text x="1000" y="640">Hydrostatics</text><text x="5900" y="-160">Stability</text><text x="6800" y="580">Strength</text>
+      </g>
+    </g>
+  </g>
+</svg>
+
+<div class="hud"><span>Hydrostatics · stability · mooring &amp; lifting</span><span id="counter">01 / 15</span></div>
+<div class="gauge" id="gauge" style="opacity:0" aria-live="polite">
+  <span>Mean draft</span><span id="gD">8.00 m</span>
+  <span>Displacement</span><span id="gW">25 760 t</span>
+  <span>Trim</span><span id="gT">0.00 m</span>
+  <span>Draft fwd</span><span id="gF">8.00 m</span>
+  <span>Draft aft</span><span id="gA">8.00 m</span>
+</div>
+<article class="card big" id="card">
+  <p class="eyebrow" id="eyebrow"></p>
+  <h2 id="ttl"></h2>
+  <p id="body"></p>
+  <div class="fix" id="fix"></div>
+</article>
+<div class="hint">← → or space to move · F fullscreen</div>
+<nav class="ctrl" aria-label="Stops">
+  <button class="btn" id="prev" type="button">Back</button>
+  <div class="dots" id="dots"></div>
+  <button class="btn" id="next" type="button">Next</button>
+</nav>
+
+<script>
+(() => {
+  const NS = "http://www.w3.org/2000/svg";
+  const $ = (id) => document.getElementById(id);
+  const svg = $("stage"), world = $("world");
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const el = (tag, attrs, parent, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; if (parent) parent.appendChild(e); return e; };
+  const fmt = (n, d = 0) => n.toLocaleString("en-GB", { minimumFractionDigits: d, maximumFractionDigits: d }).replace(/,/g, " ");
+  const rad = (a) => a * Math.PI / 180;
+
+  // ---------- example ship hydrostatics (fictional, for teaching) ----------
+  const HY = {
+    d:    [6.0, 6.5, 7.0, 7.5, 8.0, 8.5, 9.0, 9.5, 10.0],
+    W:    [19800, 21275, 22760, 24255, 25760, 27275, 28800, 30335, 31880],
+    TPC:  [29.4, 29.6, 29.8, 30.0, 30.2, 30.4, 30.6, 30.8, 31.0],
+    MCTC: [380, 386, 392, 398, 404, 410, 416, 422, 428],
+    LCB:  [93.1, 92.9, 92.7, 92.5, 92.3, 92.1, 91.9, 91.7, 91.5],
+    LCF:  [89.0, 88.8, 88.6, 88.4, 88.2, 88.0, 87.8, 87.6, 87.4],
+    KB:   [3.15, 3.40, 3.66, 3.92, 4.18, 4.44, 4.70, 4.96, 5.22],
+    KM:   [12.40, 12.10, 11.85, 11.65, 11.50, 11.40, 11.33, 11.30, 11.30],
+  };
+  const hy = (key, d) => { const i = Math.max(0, Math.min(HY.d.length - 2, Math.floor((d - 6) / 0.5))); const f = (d - HY.d[i]) / 0.5; return HY[key][i] + (HY[key][i + 1] - HY[key][i]) * f; };
+  const L = 180, S = 12.2;                   // metres, world units per metre
+  const WL = 1700, KEEL = 1800, DECK = 1605, AP = 2200, FP = AP + L * S;
+  const DREF = 8.2;                          // draft at which the hull is drawn
+  const X = (m) => AP + m * S;               // metres from AP → world x
+  const KG = 10.40;
+
+  // ---------- town, lamps ----------
+  { let x = -4000; while (x < 12000) { const w = 160 + ((x * 7) % 240 + 240) % 240, h = 60 + ((x * 13) % 180 + 180) % 180; el("rect", { x, y: 1662 - h, width: w, height: h }, $("town")); x += w + 30 + ((x * 3) % 60 + 60) % 60; } }
+  for (let x = -3800; x < 11500; x += 520) {
+    el("rect", { x: x - 3, y: 1540, width: 6, height: 122, fill: "#3a4552" }, $("lamps"));
+    el("circle", { cx: x, cy: 1540, r: 70, fill: "url(#gLamp)" }, $("lamps"));
+    el("circle", { cx: x, cy: 1540, r: 6, fill: "#ffd9a0" }, $("lamps"));
+    el("line", { x1: x - 20, x2: x + 20, y1: 1712, y2: 1712 }, $("reflect"));
+    el("line", { x1: x - 10, x2: x + 12, y1: 1730, y2: 1730 }, $("reflect"));
+  }
+  // side-view mooring lines beyond bow and stern
+  el("path", { d: `M${FP - 20} ${DECK + 2} Q ${FP + 180} ${DECK + 50} ${FP + 360} 1662` }, $("sideLines"));
+  el("path", { d: `M${FP - 60} ${DECK + 2} Q ${FP + 100} ${DECK + 45} ${FP + 220} 1662` }, $("sideLines"));
+  el("path", { d: `M${AP + 10} ${DECK + 2} Q ${AP - 170} ${DECK + 50} ${AP - 340} 1662` }, $("sideLines"));
+  el("path", { d: `M${AP + 50} ${DECK + 2} Q ${AP - 90} ${DECK + 45} ${AP - 200} 1662` }, $("sideLines"));
+  for (const bx of [FP + 360, FP + 220, AP - 340, AP - 200]) el("rect", { x: bx - 8, y: 1648, width: 16, height: 14, fill: "#c9cfd6" }, $("sideLines"));
+
+  // ---------- hull ----------
+  const bowAt = (y) => { const u = (y - DECK) / (KEEL - DECK); return FP + 40 - 60 * u + 22 * Math.sin(Math.PI * u); };
+  const sternAt = (y) => { const u = (y - DECK) / (KEEL - DECK); return AP - 18 + 70 * Math.pow(u, 1.8); };
+  function hullPts(top) {
+    const p = [];
+    for (let x = sternAt(top); x <= bowAt(top); x += 40) p.push([x, top]);
+    for (let y = top; y <= KEEL; y += 8) p.push([bowAt(y), y]);
+    for (let x = bowAt(KEEL); x >= sternAt(KEEL); x -= 40) p.push([x, KEEL]);
+    for (let y = KEEL; y >= top; y -= 8) p.push([sternAt(y), y]);
+    return "M" + p.map(([x, y]) => x.toFixed(1) + " " + y.toFixed(1)).join("L") + "Z";
+  }
+  $("hullRed").setAttribute("d", hullPts(DECK));
+  { // topsides: deck down to the boot-top at the design draft
+    const p = [];
+    for (let x = sternAt(DECK); x <= bowAt(DECK); x += 40) p.push([x, DECK]);
+    for (let y = DECK; y <= WL; y += 8) p.push([bowAt(y), y]);
+    for (let x = bowAt(WL); x >= sternAt(WL); x -= 40) p.push([x, WL]);
+    for (let y = WL; y >= DECK; y -= 8) p.push([sternAt(y), y]);
+    $("hullTop").setAttribute("d", "M" + p.map(([x, y]) => x.toFixed(1) + " " + y.toFixed(1)).join("L") + "Z");
+  }
+  $("sheer").setAttribute("d", `M${sternAt(DECK)} ${DECK + 12} H${bowAt(DECK) - 4}`);
+
+  // deck: accommodation, hatches, containers
+  const boxC = ["#c8642f", "#2f7f86", "#d9dde2", "#8a3b3b", "#3b5b8a", "#c9a23a", "#5f7a3a"];
+  let seed = 11; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+  $("deck").innerHTML = `
+    <rect x="${AP + 20}" y="${DECK - 210}" width="190" height="210" fill="#e6ebef"/>
+    <rect x="${AP + 6}" y="${DECK - 228}" width="225" height="22" fill="#cfd7de"/>
+    ${[0, 1, 2, 3, 4].map(i => `<rect x="${AP + 36}" y="${DECK - 190 + i * 38}" width="160" height="12" fill="#1b2733"/>`).join("")}
+    <rect x="${AP + 40}" y="${DECK - 224}" width="150" height="12" fill="#ffd9a0" opacity=".85"/>
+    <path d="M${AP + 60} ${DECK - 228} L${AP + 70} ${DECK - 300} H${AP + 140} L${AP + 150} ${DECK - 228} Z" fill="#26303b"/>
+    <rect x="${AP + 68}" y="${DECK - 292}" width="76" height="12" fill="#c8642f"/>
+    <path d="M${FP - 150} ${DECK} V${DECK - 30} H${FP + 34}" fill="#26303b"/>`;
+  for (let x = AP + 320; x + 149 <= AP + 1880; x += 153) {
+    if (x > 3820 && x < 4100) continue;              // keep the crane clear
+    const n = 1 + Math.floor(rnd() * 3);
+    for (let i = 0; i < n; i++) el("rect", { x, y: DECK - 32 * (i + 1), width: 149, height: 30, fill: boxC[Math.floor(rnd() * boxC.length)], stroke: "#0b1520", "stroke-width": 2 }, $("deck"));
+  }
+  // cargo block that is shifted aft for the MCTC stop
+  el("rect", { id: "shiftRect", x: 0, y: DECK - 64, width: 149, height: 62, fill: "#ffb547", stroke: "#0b1520", "stroke-width": 3 }, $("shiftBox"));
+  el("text", { x: 74, y: DECK - 26, class: "wu", "font-size": 22, fill: "#0b1520", "text-anchor": "middle" }, $("shiftBox"), "150 t");
+
+  // ship's crane
+  $("crane").innerHTML = `
+    <rect x="3930" y="${DECK - 70}" width="40" height="70" fill="#c9a23a"/>
+    <rect x="3905" y="${DECK - 98}" width="90" height="32" fill="#d8b44a"/>
+    <line x1="3950" y1="${DECK - 84}" x2="4250" y2="1330" stroke="#d8b44a" stroke-width="16" stroke-linecap="round"/>
+    <line id="hoist" x1="4250" y1="1330" x2="4250" y2="1500" stroke="#c9cfd6" stroke-width="4"/>
+    <g id="load"><rect x="4214" y="0" width="73" height="32" fill="#2f7f86" stroke="#0b1520" stroke-width="2"/><text class="wu" x="4250" y="22" font-size="14" fill="#e8eef4" text-anchor="middle">20 t</text></g>`;
+
+  // draft marks at bow and stern (every 0.2 m, metres labelled "M")
+  for (let m = 4; m <= 12.01; m += 0.2) {
+    const y = KEEL - m * S, whole = Math.abs(m - Math.round(m)) < 0.01;
+    const bx = bowAt(y) - 5;
+    const lbl = whole ? `${Math.round(m)}M` : String(Math.round((m % 1) * 10));
+    el("text", { x: bx, y: y + (whole ? 3 : 1.2), "font-size": whole ? 6.5 : 2.6, class: "wl", "text-anchor": "end" }, $("draftMarks"), lbl);
+    el("text", { x: sternAt(y) + 5, y: y + (whole ? 3 : 1.2), "font-size": whole ? 6.5 : 2.6, class: "wl" }, $("draftMarks"), lbl);
+  }
+
+  // ---------- hydrostatic board ----------
+  const cols = [["Draft", "m", "d", 2], ["Displ.", "t", "W", 0], ["TPC", "t/cm", "TPC", 1], ["MCTC", "t·m/cm", "MCTC", 0], ["LCB", "m fr AP", "LCB", 1], ["LCF", "m fr AP", "LCF", 1], ["KB", "m", "KB", 2], ["KM", "m", "KM", 2]];
+  const colX = (i) => -650 + i * 162;
+  cols.forEach((c, i) => {
+    el("rect", { id: "col-" + c[2], x: colX(i) - 6, y: -250, width: 156, height: 610, rx: 8, fill: "transparent" }, $("boardCols"));
+    el("text", { x: colX(i) + 140, y: -210, class: "wu", "font-size": 24, fill: "#e8eef4", "text-anchor": "end" }, $("boardRows"), c[0]);
+    el("text", { x: colX(i) + 140, y: -182, class: "wl", "font-size": 17, fill: "#9fb0c0", "text-anchor": "end" }, $("boardRows"), c[1]);
+  });
+  el("line", { x1: -650, x2: 650, y1: -165, y2: -165, stroke: "#9fb0c0", "stroke-width": 2 }, $("boardRows"));
+  HY.d.forEach((d, r) => {
+    const y = -125 + r * 54;
+    if (d === 8.0) el("rect", { x: -660, y: y - 36, width: 1320, height: 50, rx: 8, fill: "rgba(95,211,255,.13)", stroke: "#5fd3ff", "stroke-width": 2 }, $("boardRows"));
+    cols.forEach((c, i) => el("text", { x: colX(i) + 140, y, class: "wl", "font-size": 26, fill: d === 8.0 ? "#e8eef4" : "#b9c6d2", "text-anchor": "end" }, $("boardRows"), fmt(HY[c[2]][r], c[3])));
+  });
+
+  // ---------- capacity plan ----------
+  {
+    const g = $("capShip"), K = 9.44, x = (m) => -850 + m * K, top = -80, kl = 70, db = 56;
+    el("path", { d: `M${x(0) - 10} ${top} H${x(180) + 26} L${x(180)} ${kl - 20} Q${x(178)} ${kl} ${x(172)} ${kl} H${x(6)} Q${x(0)} ${kl} ${x(0)} ${kl - 30} Z`, fill: "#1d2833", stroke: "#d6e2ec", "stroke-width": 4 }, g);
+    const comps = [
+      { id: "AP", a: 0, b: 12, y0: top, y1: kl, name: "Aft peak tank (ballast)", cap: 540, lcg: 6.0, vcg: 9.5 },
+      { id: "ER", a: 12, b: 42, y0: top, y1: kl, name: "Engine room", cap: null },
+      { id: "FO", a: 42, b: 57, y0: top, y1: db, name: "Fuel oil deep tank", cap: 1450, lcg: 49.5, vcg: 7.5 },
+      { id: "H4", a: 57, b: 85, y0: top, y1: db, name: "Cargo hold 4", cap: 7880, lcg: 71.0, vcg: 8.9 },
+      { id: "H3", a: 85, b: 114, y0: top, y1: db, name: "Cargo hold 3", cap: 8010, lcg: 99.5, vcg: 8.9 },
+      { id: "H2", a: 114, b: 143, y0: top, y1: db, name: "Cargo hold 2", cap: 7960, lcg: 128.5, vcg: 8.9 },
+      { id: "H1", a: 143, b: 168, y0: top, y1: db, name: "Cargo hold 1", cap: 4870, lcg: 155.5, vcg: 9.1 },
+      { id: "FP", a: 168, b: 180, y0: top, y1: kl - 10, name: "Fore peak tank (ballast)", cap: 620, lcg: 174.0, vcg: 8.0 },
+      { id: "DB3", a: 85, b: 114, y0: db, y1: kl, name: "Double bottom tank 3 (ballast)", cap: 1120, lcg: 99.5, vcg: 0.9 },
+    ];
+    comps.forEach(c => {
+      c.el = el("rect", { x: x(c.a), y: c.y0, width: (c.b - c.a) * K, height: c.y1 - c.y0, fill: c.id === "ER" ? "#2a3542" : "#16212d", stroke: "#9fb0c0", "stroke-width": 3 }, g);
+      el("text", { x: x((c.a + c.b) / 2), y: c.id === "DB3" ? 67 : -4, class: "wu", "font-size": c.id === "DB3" ? 11 : 22, fill: "#9fb0c0", "text-anchor": "middle" }, g, c.id);
+    });
+    // deadweight scale stub and AP/FP marks
+    el("text", { x: x(0), y: kl + 40, class: "wu", "font-size": 18, fill: "#9fb0c0", "text-anchor": "middle" }, g, "AP");
+    el("text", { x: x(180), y: kl + 40, class: "wu", "font-size": 18, fill: "#9fb0c0", "text-anchor": "middle" }, g, "FP");
+    window.__caps = comps.filter(c => c.cap);
+  }
+  const capInfo = $("capInfo");
+  const capLine = (y, t, c, s) => el("text", { x: 0, y, class: "wl", "font-size": s || 26, fill: c || "#e8eef4" }, capInfo, t);
+  let capIdx = -1;
+  function showCap(i) {
+    if (i === capIdx) return; capIdx = i;
+    window.__caps.forEach((c, j) => { c.el.setAttribute("fill", j === i ? "rgba(255,181,71,.35)" : "#16212d"); c.el.setAttribute("stroke", j === i ? "#ffb547" : "#9fb0c0"); });
+    capInfo.innerHTML = "";
+    const c = window.__caps[i];
+    capLine(0, c.name.toUpperCase(), "#ffb547", 24);
+    capLine(40, `Capacity ${fmt(c.cap)} m³   ·   LCG ${c.lcg.toFixed(1)} m from AP   ·   VCG ${c.vcg.toFixed(1)} m above keel`);
+  }
+
+  // ---------- midship section ----------
+  const SS = 16, KY = 150, WLY = 22;            // section: units per metre, keel y, waterline y
+  {
+    const h = $("secHull"), hb = 14 * SS, dk = KY - 16 * SS;
+    el("path", { id: "secShape", d: `M${-hb} ${dk} V${KY - 40} Q${-hb} ${KY} ${-hb + 40} ${KY} H${hb - 40} Q${hb} ${KY} ${hb} ${KY - 40} V${dk} Z`, fill: "#1d2833", stroke: "#d6e2ec", "stroke-width": 6 }, h);
+    el("path", { d: `M${-hb + 30} ${dk} V${KY - 24} H${hb - 30} V${dk}`, fill: "none", stroke: "#56636f", "stroke-width": 3 }, h);
+    el("line", { x1: 0, y1: dk - 20, x2: 0, y2: KY + 10, stroke: "#9fb0c0", "stroke-width": 2, "stroke-dasharray": "8 8" }, h);
+  }
+  const P = $("secPts");
+  const zLine = el("line", { stroke: "#5fd3ff", "stroke-width": 2, "stroke-dasharray": "10 8" }, P);
+  const gzSeg = el("line", { stroke: "#ffb547", "stroke-width": 9, "stroke-linecap": "round" }, P);
+  const wArrow = el("line", { stroke: "#ff7a5c", "stroke-width": 5, "marker-end": "url(#mA)" }, P);
+  const bArrow = el("line", { stroke: "#5fd3ff", "stroke-width": 5, "marker-end": "url(#mA)" }, P);
+  const pt = (c, lbl, dx) => { const g = el("g", {}, P); el("circle", { r: 8, fill: c }, g); el("text", { x: dx, y: 9, class: "wd", "font-size": 30, fill: c, "text-anchor": dx < 0 ? "end" : "start" }, g, lbl); return g; };
+  const pK = pt("#9fb0c0", "K", 14), pB = pt("#5fd3ff", "B", 14), pG = pt("#ff7a5c", "G", -14), pM = pt("#e8eef4", "M", 14), pZ = pt("#ffb547", "Z", 14);
+  const place = (g, x, y) => g.setAttribute("transform", `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
+  function drawSection(theta) {
+    const KMv = hy("KM", 8), KBv = hy("KB", 8), BM = KMv - KBv, GM = KMv - KG;
+    const c = Math.cos(rad(theta)), s = Math.sin(rad(theta));
+    const rot = (x, y) => { const dx = x, dy = y - WLY; return [dx * c - dy * s, WLY + dx * s + dy * c]; };
+    $("secHull").setAttribute("transform", `rotate(${theta} 0 ${WLY})`);
+    const K = rot(0, KY), G = rot(0, KY - KG * SS), M = rot(0, KY - KMv * SS);
+    const B = theta ? [M[0], M[1] + BM * SS] : rot(0, KY - KBv * SS);
+    place(pK, ...K); place(pG, ...G); place(pM, ...M); place(pB, ...B);
+    const Z = [M[0], G[1]];
+    place(pZ, ...Z); pZ.style.opacity = theta ? 1 : 0;
+    zLine.setAttribute("x1", M[0]); zLine.setAttribute("x2", M[0]); zLine.setAttribute("y1", M[1] - 40); zLine.setAttribute("y2", B[1] + 40); zLine.style.opacity = theta ? 1 : 0;
+    gzSeg.setAttribute("x1", G[0]); gzSeg.setAttribute("y1", G[1]); gzSeg.setAttribute("x2", Z[0]); gzSeg.setAttribute("y2", Z[1]); gzSeg.style.opacity = theta ? 1 : 0;
+    wArrow.setAttribute("x1", G[0]); wArrow.setAttribute("y1", G[1] + 14); wArrow.setAttribute("x2", G[0]); wArrow.setAttribute("y2", G[1] + 120);
+    bArrow.setAttribute("x1", B[0]); bArrow.setAttribute("y1", B[1] - 14); bArrow.setAttribute("x2", B[0]); bArrow.setAttribute("y2", B[1] - 110);
+    const gz = GM * s;
+    $("secSub").textContent = theta ? `heeled ${Math.abs(theta).toFixed(0)}° · B moves to the low side` : "upright · B 28 m · draft 8.00 m";
+    $("secTxt").textContent = theta
+      ? `GZ = GM × sin θ = ${GM.toFixed(2)} × sin ${Math.abs(theta).toFixed(1)}° = ${Math.abs(gz).toFixed(2)} m`
+      : `GM = KM − KG = ${KMv.toFixed(2)} − ${KG.toFixed(2)} = ${GM.toFixed(2)} m`;
+  }
+
+  // ---------- cross curves ----------
+  const KN25 = { 10: 2.00, 20: 3.95, 30: 5.80, 40: 7.40, 50: 8.55, 60: 9.20, 70: 9.40 };
+  const knAt = (a, W) => KN25[a] * (1 + (a / 70) * 0.18 * (25760 - W) / 25760);
+  const KNg = $("knPlot"), kx = (W) => -470 + (W - 18000) / 16000 * 760, ky = (kn) => 250 - kn * 48;
+  {
+    for (let W = 18000; W <= 34000; W += 4000) { el("line", { x1: kx(W), x2: kx(W), y1: ky(0), y2: ky(10), stroke: "rgba(190,215,235,.12)" }, KNg); el("text", { x: kx(W), y: ky(0) + 32, class: "wl", "font-size": 18, fill: "#9fb0c0", "text-anchor": "middle" }, KNg, fmt(W)); }
+    for (let k = 0; k <= 10; k += 2) { el("line", { x1: kx(18000), x2: kx(34000), y1: ky(k), y2: ky(k), stroke: "rgba(190,215,235,.12)" }, KNg); el("text", { x: kx(18000) - 12, y: ky(k) + 6, class: "wl", "font-size": 18, fill: "#9fb0c0", "text-anchor": "end" }, KNg, k); }
+    el("text", { x: kx(26000), y: ky(0) + 62, class: "wu", "font-size": 18, fill: "#9fb0c0", "text-anchor": "middle" }, KNg, "displacement (t)");
+    el("text", { x: kx(18000) - 12, y: ky(10) - 16, class: "wu", "font-size": 18, fill: "#9fb0c0", "text-anchor": "end" }, KNg, "KN (m)");
+    for (const a of [10, 20, 30, 40, 50, 60, 70]) {
+      let d = ""; for (let W = 18000; W <= 34000; W += 500) d += (d ? "L" : "M") + kx(W).toFixed(1) + " " + ky(knAt(a, W)).toFixed(1);
+      el("path", { d, fill: "none", stroke: "#e8eef4", "stroke-width": 3, opacity: .75 }, KNg);
+      el("text", { x: kx(34000) + 8, y: ky(knAt(a, 34000)) + (a === 70 ? -6 : a === 60 ? 14 : 6), class: "wl", "font-size": 17, fill: "#e8eef4" }, KNg, a + "°");
+    }
+  }
+  const knLine = el("line", { y1: ky(0), y2: ky(10), stroke: "#ffb547", "stroke-width": 4 }, KNg);
+  const knDots = [10, 20, 30, 40, 50, 60, 70].map(a => ({ a, c: el("circle", { r: 7, fill: "#ffb547" }, KNg) }));
+  const knTab = el("g", { transform: "translate(-500 352)" }, KNg);
+  el("text", { x: 0, y: 0, class: "wl", "font-size": 20, fill: "#9fb0c0" }, knTab, "θ      10°   20°   30°   40°   50°   60°   70°");
+  const knRow = el("text", { x: 0, y: 30, class: "wl", "font-size": 20, fill: "#e8eef4" }, knTab, "");
+  const gzRow = el("text", { x: 0, y: 58, class: "wl", "font-size": 20, fill: "#ffb547" }, knTab, "");
+
+  // ---------- GZ curve ----------
+  const GZp = [[0, 0]].concat([10, 20, 30, 40, 50, 60, 70].map(a => [a, knAt(a, 25760) - KG * Math.sin(rad(a))]));
+  const G2 = $("gzPlot"), gx = (a) => -470 + a / 80 * 700, gy = (z) => 120 - z * 380;
+  {
+    for (let a = 0; a <= 80; a += 10) { el("line", { x1: gx(a), x2: gx(a), y1: gy(-0.4), y2: gy(0.9), stroke: "rgba(190,215,235,.12)" }, G2); el("text", { x: gx(a), y: gy(-0.4) + 30, class: "wl", "font-size": 18, fill: "#9fb0c0", "text-anchor": "middle" }, G2, a + "°"); }
+    for (let z = -0.4; z <= 0.81; z += 0.2) { el("line", { x1: gx(0), x2: gx(80), y1: gy(z), y2: gy(z), stroke: z === 0 ? "#9fb0c0" : "rgba(190,215,235,.12)", "stroke-width": z === 0 ? 2 : 1 }, G2); el("text", { x: gx(0) - 12, y: gy(z) + 6, class: "wl", "font-size": 17, fill: "#9fb0c0", "text-anchor": "end" }, G2, z.toFixed(1)); }
+    el("text", { x: gx(0) - 12, y: gy(0.9) - 4, class: "wu", "font-size": 17, fill: "#9fb0c0", "text-anchor": "end" }, G2, "GZ (m)");
+    // Catmull-Rom through the points
+    const pts = GZp.map(([a, z]) => [gx(a), gy(z)]);
+    let d = `M${pts[0][0]} ${pts[0][1]}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+      d += ` C${(p1[0] + (p2[0] - p0[0]) / 6).toFixed(1)} ${(p1[1] + (p2[1] - p0[1]) / 6).toFixed(1)} ${(p2[0] - (p3[0] - p1[0]) / 6).toFixed(1)} ${(p2[1] - (p3[1] - p1[1]) / 6).toFixed(1)} ${p2[0].toFixed(1)} ${p2[1].toFixed(1)}`;
+    }
+    const area = (a0, a1, c) => { let p = `M${gx(a0)} ${gy(0)}`; for (let a = a0; a <= a1; a += 1) { const i = Math.min(6, Math.floor(a / 10)); const f = (a - i * 10) / 10; const z = GZp[i][1] + (GZp[i + 1][1] - GZp[i][1]) * f; p += ` L${gx(a).toFixed(1)} ${gy(z).toFixed(1)}`; } el("path", { d: p + ` L${gx(a1)} ${gy(0)} Z`, fill: c }, G2); };
+    area(0, 30, "rgba(255,181,71,.25)"); area(30, 40, "rgba(95,211,255,.28)");
+    const GM = hy("KM", 8) - KG;
+    el("line", { x1: gx(0), y1: gy(0), x2: gx(57.3), y2: gy(GM), stroke: "#9fb0c0", "stroke-width": 2, "stroke-dasharray": "8 8" }, G2);
+    el("line", { x1: gx(57.3), x2: gx(57.3), y1: gy(0), y2: gy(GM), stroke: "#9fb0c0", "stroke-width": 2, "stroke-dasharray": "4 6" }, G2);
+    el("text", { x: gx(57.3) + 8, y: gy(GM) + 4, class: "wl", "font-size": 17, fill: "#9fb0c0" }, G2, `GM ${GM.toFixed(2)} m at 57.3° (1 rad)`);
+    el("path", { id: "gzCurve", d, fill: "none", stroke: "#ffb547", "stroke-width": 6, "stroke-dasharray": 2400, "stroke-dashoffset": 2400 }, G2);
+    el("circle", { cx: gx(40), cy: gy(GZp[4][1]), r: 9, fill: "#ffb547" }, G2);
+    el("text", { x: gx(40), y: gy(GZp[4][1]) - 20, class: "wl", "font-size": 18, fill: "#ffb547", "text-anchor": "middle" }, G2, `max GZ ≈ ${GZp[4][1].toFixed(2)} m`);
+    const van = 60 + 10 * GZp[6][1] / (GZp[6][1] - GZp[7][1]);
+    el("circle", { cx: gx(van), cy: gy(0), r: 8, fill: "#ff7a5c" }, G2);
+    el("text", { x: gx(van), y: gy(0) + 30, class: "wl", "font-size": 17, fill: "#ff7a5c", "text-anchor": "middle" }, G2, `vanishes ≈ ${van.toFixed(0)}°`);
+    // IS Code criteria check (trapezoid areas, m·rad)
+    const A = (a0, a1) => { let s = 0; for (let a = a0; a < a1; a += 1) { const z = (t) => { const i = Math.min(6, Math.floor(t / 10)); return GZp[i][1] + (GZp[i + 1][1] - GZp[i][1]) * (t - i * 10) / 10; }; s += (z(a) + z(a + 1)) / 2 * rad(1); } return s; };
+    const crit = [
+      ["Area 0–30°", "≥ 0.055", A(0, 30).toFixed(3)], ["Area 0–40°", "≥ 0.090", A(0, 40).toFixed(3)], ["Area 30–40°", "≥ 0.030", A(30, 40).toFixed(3)],
+      ["GZ at ≥ 30°", "≥ 0.20 m", GZp[3][1].toFixed(2)], ["Max GZ angle", "≥ 25°", "≈ 40°"], ["Initial GM", "≥ 0.15 m", GM.toFixed(2)],
+    ];
+    const cg = el("g", { transform: "translate(250 -250)" }, G2);
+    el("text", { x: 0, y: 0, class: "wu", "font-size": 19, fill: "#5fd3ff" }, cg, "IMO IS Code 2008");
+    crit.forEach((c, i) => {
+      el("text", { x: 0, y: 44 + i * 64, class: "wl", "font-size": 19, fill: "#e8eef4" }, cg, c[0]);
+      el("text", { x: 0, y: 68 + i * 64, class: "wl", "font-size": 17, fill: "#9fb0c0" }, cg, `need ${c[1]} · have ${c[2]}`);
+      el("text", { x: 210, y: 54 + i * 64, class: "wd", "font-size": 30, fill: "#7fd68a" }, cg, "✓");
+    });
+  }
+
+  // ---------- stress panel ----------
+  {
+    const g = $("stressArt");
+    // rope segment under tension
+    el("rect", { x: -420, y: -230, width: 520, height: 40, rx: 20, fill: "#9fb0c0" }, g);
+    for (let x = -410; x < 90; x += 26) el("line", { x1: x, y1: -230, x2: x + 22, y2: -190, stroke: "#56636f", "stroke-width": 4 }, g);
+    el("line", { x1: -440, y1: -210, x2: -520, y2: -210, stroke: "#ff7a5c", "stroke-width": 8, "marker-end": "url(#mA)" }, g);
+    el("line", { x1: 120, y1: -210, x2: 200, y2: -210, stroke: "#ff7a5c", "stroke-width": 8, "marker-end": "url(#mA)" }, g);
+    el("text", { x: -500, y: -240, class: "wd", "font-size": 30, fill: "#ff7a5c" }, g, "F");
+    el("text", { x: 190, y: -240, class: "wd", "font-size": 30, fill: "#ff7a5c" }, g, "F");
+    // cross-section
+    const cs = el("g", { transform: "translate(370 -210)" }, g);
+    el("circle", { r: 70, fill: "#1d2833", stroke: "#d6e2ec", "stroke-width": 4 }, cs);
+    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; el("circle", { cx: 42 * Math.cos(a), cy: 42 * Math.sin(a), r: 22, fill: "#9fb0c0", stroke: "#56636f", "stroke-width": 3 }, cs); }
+    el("circle", { r: 18, fill: "#c9a23a" }, cs);
+    el("text", { x: 0, y: 104, class: "wu", "font-size": 18, fill: "#9fb0c0", "text-anchor": "middle" }, cs, "area A");
+    const tl = (y, t, c, s) => el("text", { x: -500, y, class: "wl", "font-size": s || 26, fill: c || "#e8eef4" }, g, t);
+    tl(-110, "Stress σ = F ÷ A", "#ffb547", 34);
+    tl(-66, "20 t load → F = 20 × 9.81 = 196 kN");
+    tl(-30, "36 mm wire, treated as solid: A ≈ 1 018 mm²");
+    tl(6, "σ ≈ 196 000 N ÷ 1 018 mm² ≈ 193 N/mm² (MPa)");
+    // MBL vs SWL bar
+    tl(90, "Strength limits", "#5fd3ff", 22);
+    el("rect", { x: -500, y: 110, width: 900, height: 46, rx: 6, fill: "#1d2833", stroke: "#9fb0c0", "stroke-width": 2 }, g);
+    el("rect", { x: -500, y: 110, width: 180, height: 46, rx: 6, fill: "#7fd68a" }, g);
+    el("rect", { id: "loadBar", x: -500, y: 118, width: 120, height: 30, rx: 4, fill: "#ffb547" }, g);
+    el("text", { x: 410, y: 142, class: "wl", "font-size": 20, fill: "#e8eef4" }, g, "MBL 100 t");
+    el("text", { x: -310, y: 186, class: "wl", "font-size": 19, fill: "#7fd68a" }, g, "SWL = MBL ÷ factor of safety = 100 ÷ 5 = 20 t");
+    tl(240, "Breaking strength (MBL): the load at which it parts.", "#9fb0c0", 20);
+    tl(272, "SWL: the most it may carry in normal use.", "#9fb0c0", 20);
+    tl(304, "The factor of safety comes from the rules for that gear.", "#9fb0c0", 20);
+  }
+
+  // ---------- mooring plan ----------
+  const moor = [];
+  {
+    const g = $("moorArt"), qy = 230;
+    el("rect", { x: -600, y: qy, width: 1200, height: 120, fill: "#2b3440" }, g);
+    el("line", { x1: -600, x2: 600, y1: qy, y2: qy, stroke: "#6c7580", "stroke-width": 5 }, g);
+    el("text", { x: 0, y: qy + 70, class: "wu", "font-size": 22, fill: "#9fb0c0", "text-anchor": "middle" }, g, "quay");
+    const ship = el("g", { id: "moorShip" }, g);
+    el("path", { d: "M-380 70 H330 Q420 100 440 130 Q420 160 330 190 H-380 Q-400 130 -380 70 Z", fill: "#26303b", stroke: "#d6e2ec", "stroke-width": 4 }, ship);
+    el("rect", { x: -360, y: 90, width: 90, height: 80, fill: "#e6ebef" }, ship);
+    for (let x = -240; x < 300; x += 66) el("rect", { x, y: 92, width: 58, height: 76, fill: "#1d2833", stroke: "#56636f", "stroke-width": 2 }, ship);
+    const lines = [
+      ["Head line", 420, 140, 560, 232], ["Fwd breast", 330, 186, 330, 232], ["Fwd spring", 300, 188, 100, 232],
+      ["Aft spring", -330, 188, -120, 232], ["Aft breast", -360, 186, -360, 232], ["Stern line", -390, 140, -560, 232],
+    ];
+    for (const [name, x1, y1, x2, y2] of lines) {
+      const l = el("line", { x1, y1, x2, y2, stroke: "#d9c9a3", "stroke-width": 5 }, g);
+      el("rect", { x: x2 - 9, y: qy + 2, width: 18, height: 14, fill: "#c9cfd6" }, g);
+      moor.push({ name, l, x1, y1 });
+    }
+    // snap-back zone around the forward spring
+    el("path", { d: "M300 188 L100 232 L60 300 L320 230 Z", fill: "rgba(255,77,61,.18)", stroke: "#ff4d3d", "stroke-width": 2, "stroke-dasharray": "8 6" }, g);
+    el("text", { x: 150, y: 330, class: "wu", "font-size": 17, fill: "#ff8a7a", "text-anchor": "middle" }, g, "snap-back zone");
+    // wind arrows
+    for (const x of [-250, 0, 250]) el("line", { x1: x, y1: 330, x2: x, y2: 260, stroke: "#5fd3ff", "stroke-width": 6, "marker-end": "url(#mA)", opacity: .7 }, g);
+    // tension bars
+    const tb = el("g", { transform: "translate(-560 -200)" }, g);
+    el("text", { x: 0, y: 0, class: "wu", "font-size": 18, fill: "#9fb0c0" }, tb, "Line tension vs WLL (32 t = 50% of 64 t ship design MBL)");
+    moor.forEach((m, i) => {
+      const y = 30 + i * 34;
+      el("text", { x: 0, y: y + 15, class: "wl", "font-size": 18, fill: "#e8eef4" }, tb, m.name);
+      el("rect", { x: 150, y, width: 560, height: 20, rx: 4, fill: "#1d2833", stroke: "#56636f" }, tb);
+      el("line", { x1: 150 + 560 * 32 / 40, x2: 150 + 560 * 32 / 40, y1: y - 4, y2: y + 24, stroke: "#ff7a5c", "stroke-width": 3 }, tb);
+      m.bar = el("rect", { x: 150, y: y + 3, width: 10, height: 14, rx: 3, fill: "#7fd68a" }, tb);
+      m.txt = el("text", { x: 730, y: y + 16, class: "wl", "font-size": 17, fill: "#e8eef4" }, tb, "");
+    });
+    el("text", { x: 150 + 560 * 32 / 40, y: 30 + 6 * 34 + 14, class: "wu", "font-size": 15, fill: "#ff7a5c", "text-anchor": "middle" }, tb, "WLL");
+  }
+
+  // ---------- stops ----------
+  const stops = [
+    { cam: { x: 3300, y: 1480, w: 3900 }, st: { d: 7.0 }, layers: ["lyrBoard"], big: true,
+      eyebrow: "Ship stability · Maritime college", title: "Hydrostatics, stability &amp; lifting",
+      body: "A loaded ship has to float at the right draft, stay upright, and hold her lines and cargo gear without breaking them. Three sets of numbers on board tell the officer whether she will.",
+      fix: "<b>On this ship</b>The hydrostatic table, the stability booklet and the safe working loads of the mooring and lifting gear." },
+    { cam: { x: 1080, y: 1150, w: 1950 }, st: { d: 7.0, col: "d" }, layers: ["lyrBoard"],
+      eyebrow: "LO1.6 · Stop 02", title: "The hydrostatic table",
+      body: "The shipyard calculates how the hull floats at every draft. The results are printed as a table, one row per draft, in the ship's stability booklet.",
+      fix: "<b>How to read it</b>Find the row for your mean draft, interpolating between rows when you fall between them. Every column is then a property of the ship at that draft." },
+    { cam: { x: 4380, y: 1712, w: 430 }, st: { d: 8.0, col: "W" }, layers: ["lyrBoard"], gauge: true,
+      eyebrow: "LO1.6 · Stop 03", title: "Draft &amp; displacement",
+      body: "Draft is read from the marks on the bow and stern. Metric marks are 10 cm tall with 10 cm gaps, so each number's bottom edge marks an even decimetre. Displacement is the ship's total weight, equal to the water she pushes aside.",
+      fix: "<b>From the table</b>Mean draft 8.00 m → displacement 25 760 t. As cargo goes on, the draft rises and so does the displacement." },
+    { cam: { x: 4360, y: 1700, w: 520 }, st: { d: 8 + 900 / 30.2 / 100, col: "TPC" }, layers: ["lyrBoard", "lyrTpc"], gauge: true,
+      eyebrow: "LO1.6 · Stop 04", title: "TPC · tonnes per centimetre",
+      body: "TPC is the weight that sinks the ship 1 cm deeper. It depends on the waterplane area: TPC = A<sub>w</sub> × 1.025 ÷ 100 in sea water.",
+      fix: "<b>Worked example</b>At 8.00 m, TPC = 30.2 t/cm. Load 900 t near the LCF: sinkage = <code>900 ÷ 30.2 = 29.8 cm</code>, so the new mean draft is 8.30 m." },
+    { cam: { x: 3300, y: 1640, w: 2900 }, st: { d: 8.0, trim: 0.32, col: "LCB" }, layers: ["lyrGB", "lyrTrimTxt"], gauge: true,
+      eyebrow: "LO1.6 · Stop 05", title: "LCB, LCG &amp; trim",
+      body: "Weight acts down through G and buoyancy acts up through B. If G is aft of B, the stern sinks until B moves back under G. The ship trims about the centre of flotation F (LCF).",
+      fix: "<b>Worked example</b>Δ 25 760 t, LCB 92.3 m, LCG 91.8 m (0.5 m aft). Trim = <code>25 760 × 0.5 ÷ 404 = 32 cm</code> by the stern." },
+    { cam: { x: 3300, y: 1600, w: 2900 }, st: { d: 8.0, trim: 0.32 + 9000 / 404 / 100, shift: 1, col: "MCTC" }, layers: ["lyrGB", "lyrTrimTxt"], gauge: true,
+      eyebrow: "LO1.6 · Stop 06", title: "MCTC",
+      body: "The moment to change trim 1 cm is the tonne-metres needed to change the trim by one centimetre. Moving weight fore and aft changes the trim, not the mean draft.",
+      fix: "<b>Worked example</b>Move 150 t of cargo 60 m aft. Moment = 9 000 t·m; change of trim = <code>9 000 ÷ 404 = 22 cm</code> by the stern, so trim goes from 0.32 m to 0.54 m." },
+    { cam: { x: 3300, y: 900, w: 2300 }, st: { d: 8.0 }, layers: ["lyrCap"], cap: true,
+      eyebrow: "LO1.7 · Stop 07", title: "Capacity plan",
+      body: "The capacity plan shows every hold and tank with its volume and its centre of gravity: LCG from the aft perpendicular and VCG above the keel. Tank sounding tables convert a sounding into a volume.",
+      fix: "<b>Why it matters</b>Volume × density gives each weight; weight × VCG and weight × LCG give the moments for KG and trim. The trim and stress tables then check the loading condition." },
+    { cam: { x: 5600, y: 1150, w: 1700 }, st: { d: 8.0 }, layers: ["lyrSec"],
+      eyebrow: "LO1.7 · Stop 08", title: "KG, KM &amp; GM",
+      body: "K is the keel, G the centre of gravity, B the centre of buoyancy and M the metacentre. KM comes from the hydrostatic table; KG comes from your loading calculation.",
+      fix: "<b>Worked example</b>At 8.00 m, KM = 11.50 m. With KG = 10.40 m, <code>GM = 11.50 − 10.40 = 1.10 m</code>. Positive GM means the ship returns upright after a small heel." },
+    { cam: { x: 5600, y: 1150, w: 1750 }, st: { d: 8.0, heel: 1 }, layers: ["lyrSec"],
+      eyebrow: "LO1.7 · Stop 09", title: "GZ · the righting lever",
+      body: "When the ship heels, the underwater shape changes and B moves to the low side. Weight down through G and buoyancy up through B form a couple. The distance between them, GZ, is the righting lever.",
+      fix: "<b>Small angles</b><code>GZ = GM × sin θ</code>. Righting moment = Δ × GZ: at 10°, 25 760 × 0.19 ≈ 4 900 t·m pushing her back upright." },
+    { cam: { x: 5600, y: 2290, w: 1850 }, st: { d: 8.0, kn: 1 }, layers: ["lyrKN"],
+      eyebrow: "LO1.7 · Stop 10", title: "Cross curves of stability",
+      body: "At large angles GM × sin θ is no longer accurate. The cross curves give KN, the righting lever measured from the keel, for each displacement and heel angle.",
+      fix: "<b>How to use them</b>Read KN at your displacement for each angle, then <code>GZ = KN − KG × sin θ</code>. Plot the results to get the GZ curve." },
+    { cam: { x: 6800, y: 2270, w: 1850 }, st: { d: 8.0, gz: 1 }, layers: ["lyrGZ"],
+      eyebrow: "LO1.7 · Stop 11", title: "GZ curve &amp; criteria",
+      body: "The GZ curve shows the ship's stability at every angle: the maximum lever, the angle where it occurs, and the angle where stability vanishes. The areas under it are the energy available to resist heeling.",
+      fix: "<b>The check</b>Compare the curve with the IMO 2008 Intact Stability Code criteria in the stability booklet, or let the approved loading computer do it. This condition passes all six." },
+    { cam: { x: 6800, y: 1150, w: 1700 }, st: { d: 8.0, stress: 1 }, layers: ["lyrStress"],
+      eyebrow: "LO1.8 · Stop 12", title: "Stress, MBL &amp; SWL",
+      body: "A load pulling on a wire or rope creates tensile stress: force divided by the area that carries it. Every line and every piece of lifting gear has a minimum breaking load (MBL) and a safe working load (SWL).",
+      fix: "<b>Rule of thumb</b>Never work gear above its SWL. The gap between SWL and MBL is the factor of safety, which covers wear, shock loads and uncertainty." },
+    { cam: { x: 5600, y: 300, w: 1750 }, st: { d: 8.0, moor: 1 }, layers: ["lyrMoor"],
+      eyebrow: "LO1.8 · Stop 13", title: "Mooring lines",
+      body: "Head and stern lines hold the ship against wind and current. Breast lines keep her alongside. Springs stop her surging fore and aft. Wind off the quay loads the breast lines most.",
+      fix: "<b>Limits (OCIMF MEG4)</b>Working load limit = 55% of the ship design MBL for wire and 50% for synthetic lines. Tend lines as draft and tide change, and keep clear of snap-back zones." },
+    { cam: { x: 4250, y: 1420, w: 1150 }, st: { d: 8.0, lift: 1 }, layers: ["lyrLift"],
+      eyebrow: "LO1.8 · Stop 14", title: "Shipboard lifting gear",
+      body: "The crane's SWL is marked on it, and its gear is certified and recorded in the register of lifting appliances. A sudden snatch when the load leaves the deck can briefly raise the tension well above the static weight.",
+      fix: "<b>Proof testing (IMO MSC.1/Circ.1663)</b>Test load: SWL ≤ 20 t → 1.25 × SWL; 20–50 t → SWL + 5 t; over 50 t → 1.10 × SWL. A 25 t crane is tested at 30 t." },
+    { cam: { x: 4900, y: 1250, w: 9000 }, st: { d: 8.0 }, layers: ["lyrBoard", "lyrCap", "lyrSec", "lyrKN", "lyrGZ", "lyrStress", "lyrMoor", "lyrSum"],
+      eyebrow: "Summary", title: "Three sets of numbers",
+      body: "Everything on this ship comes back to three checks before and during cargo work.",
+      fix: "<ul><li><strong>Hydrostatics:</strong> draft, displacement, TPC, MCTC and trim from the hydrostatic table.</li><li><strong>Stability:</strong> KG, GM and the GZ curve checked against the IS Code criteria.</li><li><strong>Strength:</strong> loads kept under the SWL of the crane and the WLL of every mooring line.</li></ul>" },
+  ];
+  const allLayers = [...new Set(stops.flatMap(s => s.layers))];
+
+  // ---------- camera ----------
+  let cam = { ...stops[0].cam, r: 0 }, from = null, to = null, t0 = 0, dur = 1700;
+  const ease = (t) => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  function applyCam(c) {
+    const W = innerWidth, H = innerHeight; if (!W || !H) return;
+    const A = W / H; let x = c.x, y = c.y, vw = c.w, vh = c.w * 9 / 16;
+    if (A > 16 / 9) vw = vh * A; else vh = vw / A;
+    if (W > 900) { x -= 210 * vw / W; y += 0.04 * vh; } else { y += 0.2 * vh; }
+    svg.setAttribute("viewBox", `${x - vw / 2} ${y - vh / 2} ${vw} ${vh}`);
+  }
+
+  // ---------- state ----------
+  let idx = 0, time = 0, stopT = 0;
+  const cur = { d: 7.0, trim: 0, shift: 0, heel: 0 };
+
+  function go(n, instant) {
+    n = Math.max(0, Math.min(stops.length - 1, n));
+    if (n === idx && from && !instant) return;
+    idx = n; stopT = time;
+    const s = stops[n];
+    from = { ...cam }; to = { ...s.cam, r: 0 }; t0 = performance.now();
+    const d = Math.hypot(to.x - from.x, to.y - from.y), zoom = Math.abs(Math.log(to.w / from.w));
+    dur = reduce ? 1 : Math.min(3400, 1300 + Math.min(1100, d * 0.5) + 350 * zoom);
+    from.bump = Math.max(0, d * 0.5 - Math.abs(to.w - from.w) * 0.3);
+    if (instant) { cam = { ...to }; to = null; cur.d = s.st.d; cur.trim = s.st.trim || 0; cur.shift = s.st.shift || 0; document.querySelectorAll(".layer").forEach(l => l.style.transition = "none"); }
+    allLayers.forEach(id => $(id).setAttribute("opacity", s.layers.includes(id) ? 1 : 0));
+    cols.forEach(c => $("col-" + c[2]).setAttribute("class", s.st.col === c[2] ? "col-hot" : ""));
+    $("gauge").style.opacity = s.gauge ? 1 : 0;
+    $("shiftLbl").setAttribute("opacity", s.st.shift ? 1 : 0);
+    if (s.st.gz) { const p = $("gzCurve"); p.style.transition = "none"; p.setAttribute("stroke-dashoffset", 2400); requestAnimationFrame(() => requestAnimationFrame(() => { p.style.transition = reduce || instant ? "none" : "stroke-dashoffset 2.4s ease"; p.setAttribute("stroke-dashoffset", 0); })); }
+    const card = $("card");
+    const fill = () => { $("eyebrow").innerHTML = s.eyebrow; $("ttl").innerHTML = s.title; $("body").innerHTML = s.body; $("fix").innerHTML = s.fix; card.classList.toggle("big", !!s.big); card.scrollTop = 0; card.classList.remove("swap"); };
+    if (instant) fill(); else { card.classList.add("swap"); setTimeout(fill, reduce ? 0 : 320); }
+    $("counter").textContent = String(n + 1).padStart(2, "0") + " / " + String(stops.length).padStart(2, "0");
+    $("prev").disabled = n === 0; $("next").textContent = n === stops.length - 1 ? "Restart" : "Next";
+    [...$("dots").children].forEach((b, i) => b.setAttribute("aria-current", i === n));
+  }
+  stops.forEach((s, i) => { const b = document.createElement("button"); b.type = "button"; b.setAttribute("aria-label", "Stop " + (i + 1)); b.addEventListener("click", (e) => { e.stopPropagation(); go(i); }); $("dots").appendChild(b); });
+  const next = () => go(idx === stops.length - 1 ? 0 : idx + 1);
+  $("next").addEventListener("click", next);
+  $("prev").addEventListener("click", () => go(idx - 1));
+  svg.addEventListener("click", next);
+  addEventListener("keydown", (e) => {
+    if (["ArrowRight", "PageDown", " ", "Enter"].includes(e.key)) { e.preventDefault(); next(); }
+    if (["ArrowLeft", "PageUp", "Backspace"].includes(e.key)) { e.preventDefault(); go(idx - 1); }
+    if (e.key === "Home") go(0);
+    if (e.key === "End") go(stops.length - 1);
+    if (e.key === "f" || e.key === "F") document.documentElement.requestFullscreen?.().catch(() => {});
+  });
+  addEventListener("resize", () => applyCam(cam));
+
+  // ---------- frame loop ----------
+  const EXT = 14;                         // visual trim exaggeration
+  const LCBx = X(92.3);
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now; time += dt * (reduce ? 0.3 : 1);
+    if (to) {
+      const p = Math.min(1, (now - t0) / dur), e = ease(p);
+      cam = { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e, w: from.w * Math.pow(to.w / from.w, e) + from.bump * Math.sin(Math.PI * e) };
+      if (p >= 1) to = null;
+    }
+    applyCam(cam);
+
+    const st = stops[idx].st, k = 1 - Math.exp(-dt * 1.4);
+    cur.d += (st.d - cur.d) * k; cur.trim += ((st.trim || 0) - cur.trim) * k; cur.shift += ((st.shift || 0) - cur.shift) * k;
+    cur.heel += ((st.heel || 0) - cur.heel) * k;
+
+    // sea
+    let d = "M-5000 4000 L-5000 " + WL;
+    for (let x = -5000; x <= 13000; x += 50) d += ` L${x} ${(WL + 2.5 * Math.sin(x / 70 + time * 1.6) + 1.5 * Math.sin(x / 23 - time * 2.2)).toFixed(1)}`;
+    d += " L13000 4000 Z";
+    $("seaBack").setAttribute("d", d); $("seaFront").setAttribute("d", d);
+
+    // ship: sinkage and trim about the LCF
+    const lcf = hy("LCF", cur.d), Fx = X(lcf);
+    const sink = (cur.d - DREF) * S;
+    const ang = -Math.atan(cur.trim / L) * 180 / Math.PI * EXT;
+    $("ship").setAttribute("transform", `translate(0 ${sink.toFixed(2)}) rotate(${ang.toFixed(3)} ${Fx.toFixed(1)} ${(WL - sink).toFixed(2)})`);
+    // shifted cargo block
+    const bx = 3600 - cur.shift * 732;
+    $("shiftBox").setAttribute("transform", `translate(${bx.toFixed(1)} 0)`);
+    $("shiftBox").style.opacity = idx >= 4 && idx <= 5 ? 1 : 0;
+    // G, B, F markers (lever exaggerated 20×)
+    const W = hy("W", cur.d), MCTC = hy("MCTC", cur.d);
+    const gLever = 0.5 + 9000 / 25760 * cur.shift, bLever = cur.trim * 100 * MCTC / W;
+    $("mkG").setAttribute("transform", `translate(${(LCBx - gLever * S * 20).toFixed(1)} ${KEEL - KG * S})`);
+    $("mkB").setAttribute("transform", `translate(${(LCBx - bLever * S * 20).toFixed(1)} ${KEEL - hy("KB", cur.d) * S})`);
+    $("mkF").setAttribute("transform", `translate(${Fx.toFixed(1)} ${WL - (cur.d - DREF) * S})`);
+
+    // gauge
+    const aft = cur.d + cur.trim * lcf / L, fwd = cur.d - cur.trim * (L - lcf) / L;
+    $("gD").textContent = cur.d.toFixed(2) + " m"; $("gW").textContent = fmt(Math.round(W / 10) * 10) + " t";
+    $("gT").textContent = cur.trim < 0.005 ? "even keel" : cur.trim.toFixed(2) + " m by stern";
+    $("gF").textContent = fwd.toFixed(2) + " m"; $("gA").textContent = aft.toFixed(2) + " m";
+    $("gD").classList.toggle("hot", idx === 2 || idx === 3); $("gT").classList.toggle("hot", idx === 4 || idx === 5);
+
+    // capacity plan cycling
+    if (stops[idx].cap) showCap(Math.floor((time - stopT) / 2.6) % window.__caps.length);
+
+    // section heel
+    drawSection(cur.heel > 0.01 ? 20 * Math.sin(time * 0.7) * cur.heel : 0);
+
+    // cross curves: sweep the reading line in to 25 760 t
+    if (st.kn) {
+      const p = Math.min(1, (time - stopT) / 2.2), Wr = 34000 - (34000 - 25760) * ease(p);
+      knLine.setAttribute("x1", kx(Wr)); knLine.setAttribute("x2", kx(Wr));
+      knDots.forEach(o => { o.c.setAttribute("cx", kx(Wr)); o.c.setAttribute("cy", ky(knAt(o.a, Wr))); });
+      knRow.textContent = "KN   " + knDots.map(o => knAt(o.a, Wr).toFixed(2).padStart(5)).join(" ");
+      gzRow.textContent = "GZ   " + knDots.map(o => (knAt(o.a, Wr) - KG * Math.sin(rad(o.a))).toFixed(2).padStart(5)).join(" ");
+    }
+
+    // stress bar pulses with the load
+    $("loadBar").setAttribute("width", (100 + 40 * (0.5 + 0.5 * Math.sin(time * 1.5))).toFixed(1));
+
+    // mooring: ship surges a little, tensions follow
+    const surge = 10 * Math.sin(time * 0.6), sway = 6 * Math.sin(time * 0.45);
+    $("moorShip").setAttribute("transform", `translate(${surge.toFixed(1)} ${(-sway).toFixed(1)})`);
+    const base = [14, 22, 12, 12, 22, 14];
+    moor.forEach((m, i) => {
+      m.l.setAttribute("x1", m.x1 + surge); m.l.setAttribute("y1", m.y1 - sway);
+      const tns = Math.max(2, base[i] + (i === 1 || i === 4 ? 6 * Math.sin(time * 0.45 + 0.4) : 0) + (i === 2 ? 7 * Math.sin(time * 0.6) : 0) + (i === 3 ? -7 * Math.sin(time * 0.6) : 0));
+      m.bar.setAttribute("width", (560 * tns / 40).toFixed(1));
+      m.bar.setAttribute("fill", tns > 26 ? "#ffb547" : "#7fd68a");
+      m.txt.textContent = tns.toFixed(0) + " t";
+    });
+
+    // crane: hoist cycle with snatch load
+    const cyc = ((time - stopT) % 7) / 7, up = cyc < 0.45 ? Math.min(1, cyc / 0.35) : Math.max(0, 1 - (cyc - 0.55) / 0.35);
+    const ly = (DECK - 32) - up * 150;
+    $("load").setAttribute("transform", `translate(0 ${ly.toFixed(1)})`);
+    $("hoist").setAttribute("y2", (ly).toFixed(1));
+    const lift = cyc > 0.02 && cyc < 0.12 ? 20 + 6 * Math.sin((cyc - 0.02) / 0.1 * Math.PI) : 20 * (up > 0.01 || cyc < 0.45 ? 1 : 0);
+    $("liftTxt").textContent = `hoist tension ${lift.toFixed(1)} t`;
+
+    requestAnimationFrame(frame);
+  }
+
+  const jump = location.hash.match(/^#(stop|pdf)-(\d+)$/);
+  if (jump) { if (jump[1] === "pdf") document.body.classList.add("pdf"); go(+jump[2] - 1, true); } else go(0);
+  applyCam(cam);
+  requestAnimationFrame(frame);
+})();
+</script>
